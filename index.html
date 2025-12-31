@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Ultimate Trading Terminal</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+:root{
+  --bg:#020617; --card:#0f172a; --accent:#22c55e; --danger:#ef4444;
+  --info:#38bdf8; --text:#f1f5f9; --muted:#64748b;
+}
+html{scroll-behavior:smooth;}
+body{margin:0;font-family:Arial;background:var(--bg);color:var(--text);overflow-x:hidden;}
+
+/* Sidebar */
+.sidebar{
+  position:fixed; top:0; left:-260px; width:260px; height:100%;
+  background:#020617; border-right:1px solid #1e293b;
+  padding:20px; transition:.3s; z-index:1000;
+}
+.sidebar.active{left:0;}
+.sidebar h3{color:var(--info);}
+.sidebar a{
+  display:block; color:#e5e7eb; text-decoration:none;
+  padding:10px; border-radius:6px; margin:4px 0;
+}
+.sidebar a:hover{background:#1e293b;}
+.menu-btn{
+  position:fixed; top:15px; left:15px;
+  background:#1e293b; border:none; color:white;
+  padding:10px; border-radius:6px; cursor:pointer; z-index:1100;
+}
+
+/* Layout */
+.main{padding:20px; margin-left:0; transition:.3s;}
+.card{background:var(--card); padding:15px; border-radius:10px;
+border:1px solid #1e293b; margin-bottom:20px;}
+h2{color:var(--info); margin-top:0;}
+.grid5{display:grid; grid-template-columns:repeat(5,1fr); gap:10px;}
+.grid4{display:grid; grid-template-columns:repeat(4,1fr); gap:10px;}
+.stat{background:#1e293b; padding:10px; border-radius:6px; text-align:center;}
+.stat small{color:var(--muted); display:block;}
+input,select,textarea{
+  background:#020617; border:1px solid #334155; color:white;
+  padding:10px; border-radius:6px; width:100%;
+}
+textarea{resize:none}
+button{background:var(--accent); border:none; padding:12px;
+border-radius:6px; font-weight:bold; cursor:pointer;}
+.table-wrap{
+  overflow-x:auto; width:100%; margin:0 auto; padding-bottom:10px;
+  border-radius:6px; border:1px solid #1e293b;
+}
+table{min-width:1200px; width:max-content; border-collapse:collapse;}
+th,td{border-bottom:1px solid #1e293b; padding:8px; text-align:center;}
+th{color:var(--info);}
+.cal-grid{display:grid; grid-template-columns:repeat(7,1fr); gap:5px;}
+.day{padding:10px; border-radius:6px; text-align:center; font-size:12px;}
+.win{background:rgba(34,197,94,.15); border:1px solid var(--accent);}
+.loss{background:rgba(239,68,68,.15); border:1px solid var(--danger);}
+.chart-box{height:300px;}
+</style>
+</head>
+<body>
+
+<button class="menu-btn" onclick="toggleMenu()">☰</button>
+
+<div class="sidebar" id="sidebar">
+<h3>Menu</h3>
+<a href="#summary">Summary</a>
+<a href="#dashboard">Dashboard</a>
+<a href="#chart">Equity Curve</a>
+<a href="#add">Add Trade</a>
+<a href="#log">Trade Log</a>
+<a href="#calendar">Calendar</a>
+<a href="#settings">Settings</a>
+</div>
+
+<div class="main" id="main">
+
+<!-- 1. Summary -->
+<div class="card" id="summary">
+<h2>Summary</h2>
+<div class="grid5" id="summaryBox"></div>
+</div>
+
+<!-- 2. Dashboard -->
+<div class="card" id="dashboard">
+<h2>Dashboard</h2>
+<div class="grid5" id="dashboardBox"></div>
+</div>
+
+<!-- 3. Equity Curve -->
+<div class="card" id="chart">
+<h2>Equity Curve</h2>
+<div class="chart-box"><canvas id="equityChart"></canvas></div>
+</div>
+
+<!-- 4. Add Trade -->
+<div class="card" id="add">
+<h2>Add Trade</h2>
+<div class="grid4">
+<input type="date" id="date">
+<input placeholder="Symbol" id="symbol">
+<select id="type"><option>Buy</option><option>Sell</option></select>
+<input placeholder="Lot" type="number" id="lot">
+<input placeholder="Entry" type="number" id="entry">
+<input placeholder="Exit" type="number" id="exit">
+<input placeholder="TP" type="number" id="tp">
+<input placeholder="SL" type="number" id="sl">
+<select id="status">
+<option>Running</option><option>Hit TP</option><option>Hit SL</option><option>Manual</option>
+</select>
+<input placeholder="Strategy" id="strategy">
+<textarea placeholder="Notes" id="notes"></textarea>
+<button onclick="addTrade()" style="grid-column:span 4">Save Trade</button>
+</div>
+</div>
+
+<!-- 5. Trade Log -->
+<div class="card" id="log">
+<h2>Trade Log</h2>
+<button onclick="exportCSV()">Export CSV</button>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>#</th><th>Date</th><th>Symbol</th><th>Type</th><th>Lot</th>
+<th>Entry</th><th>Exit</th><th>P/L %</th><th>Balance %</th>
+<th>Status</th><th>Delete</th>
+</tr>
+</thead>
+<tbody id="logBody"></tbody>
+</table>
+</div>
+</div>
+
+<!-- 6. Calendar -->
+<div class="card" id="calendar">
+<h2>Calendar</h2>
+<div class="cal-grid" id="calendarGrid"></div>
+</div>
+
+<!-- 7. Settings -->
+<div class="card" id="settings">
+<h2>Settings</h2>
+<input type="number" id="capital" value="10000" placeholder="Capital">
+<input type="number" id="dailyDD" value="5" placeholder="Daily DD %">
+<input type="number" id="maxDD" value="10" placeholder="Max DD %">
+<input type="number" id="target" value="8" placeholder="Target %">
+<button onclick="renderAll()">Apply</button>
+</div>
+
+</div>
+
+<script>
+let trades=JSON.parse(localStorage.getItem("trades"))||[];
+let chart;
+
+function toggleMenu(){
+  document.getElementById("sidebar").classList.toggle("active");
+}
+
+function addTrade(){
+  let cap=+capital.value;
+  let pl=((+exit.value - +entry.value) * +lot.value * 100) * (type.value==="Sell"?-1:1);
+  trades.push({date:date.value,symbol:symbol.value,type:type.value,pl});
+  localStorage.setItem("trades",JSON.stringify(trades));
+  renderAll();
+}
+
+function renderAll(){
+  renderDashboard();
+  renderLog();
+  renderCalendar();
+  renderChart();
+}
+
+function renderDashboard(){
+  let cap=+capital.value;
+  let bal=cap;
+  trades.forEach(t=>bal+=t.pl);
+  dashboardBox.innerHTML=`
+    <div class="stat"><small>Equity</small><b>${((bal/cap)*100).toFixed(2)}%</b></div>
+    <div class="stat"><small>Trades</small><b>${trades.length}</b></div>
+    <div class="stat"><small>Target Left</small><b>${(target.value-((bal-cap)/cap*100)).toFixed(2)}%</b></div>
+    <div class="stat"><small>Daily DD</small><b>${dailyDD.value}%</b></div>
+    <div class="stat"><small>Max DD</small><b>${maxDD.value}%</b></div>`;
+}
+
+function renderLog(){
+  let cap=+capital.value,bal=cap;
+  logBody.innerHTML="";
+  trades.forEach((t,i)=>{
+    bal+=t.pl;
+    logBody.innerHTML+=`
+    <tr>
+      <td>${i+1}</td><td>${t.date}</td><td>${t.symbol}</td>
+      <td>${t.type}</td><td>${t.pl.toFixed(2)}</td>
+      <td>${((t.pl/cap)*100).toFixed(2)}%</td>
+      <td>${((bal/cap)*100).toFixed(2)}%</td>
+      <td>${t.pl>=0?"Win":"Loss"}</td>
+      <td onclick="del(${i})">🗑</td>
+    </tr>`;
+  });
+}
+
+function del(i){
+  trades.splice(i,1);
+  localStorage.setItem("trades",JSON.stringify(trades));
+  renderAll();
+}
+
+function renderCalendar(){
+  calendarGrid.innerHTML="";
+  for(let d=1;d<=31;d++){
+    let dayPL=0;
+    trades.forEach(t=>{if(t.date?.endsWith(`-${String(d).padStart(2,"0")}`)) dayPL+=t.pl});
+    calendarGrid.innerHTML+=`<div class="day ${dayPL>0?'win':dayPL<0?'loss':''}">${d}</div>`;
+  }
+}
+
+function renderChart(){
+  let cap=+capital.value;
+  let bal=cap;
+  let data=[cap];
+  trades.forEach(t=>{bal+=t.pl;data.push(bal)});
+  if(chart)chart.destroy();
+  chart=new Chart(equityChart,{
+    type:"line",
+    data:{labels:data.map((_,i)=>i),datasets:[{data,borderColor:"#38bdf8",fill:false}]},
+    options:{plugins:{legend:{display:false}}}
+  });
+}
+
+function exportCSV(){
+  let csv="Date,Symbol,Type,PL\n";
+  trades.forEach(t=>csv+=`${t.date},${t.symbol},${t.type},${t.pl}\n`);
+  let a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([csv]));
+  a.download="trades.csv";a.click();
+}
+
+renderAll();
+</script>
+</body>
+</html>
